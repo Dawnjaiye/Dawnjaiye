@@ -254,7 +254,7 @@
     <div id="diagBody" style="margin-top:4px;line-height:1.6">—</div>
   </details>
 
-  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Viz switches between Orbs, Tubes (Gray-Scott), Plasma and Rings. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade. Drag to blend decks and motion live; long-press to hide the tools.</div>
+  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Viz switches between Orbs, Tubes (Gray-Scott), Plasma and Rings. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade. Drag to blend decks and motion live; quick flick left/right switches the Viz; long-press to hide the tools.</div>
 </div>
 
 <script>
@@ -1794,7 +1794,7 @@ $("performBtn").onclick=()=>{
   document.body.classList.add("perform");
   const el=document.documentElement;
   if(el.requestFullscreen)el.requestFullscreen().catch(()=>{});
-  nudge("Perform: tap right = new, left = back, drag = blend + motion, long-press = hide tools");
+  nudge("Perform: tap = new/back, drag = blend + motion, flick = switch Viz, long-press = hide tools");
   setTimeout(()=>{if(!document.fullscreenElement)nudge("Bar still showing? Tap Fullscreen (top right) — or open in Chrome");},800);
 };
 $("exitPerform").onclick=()=>{
@@ -1915,7 +1915,7 @@ canvas.addEventListener("pointerdown",e=>{
   }
   if(activePtr!==null)return;
   activePtr=e.pointerId;
-  downPos={x:e.clientX,y:e.clientY,t:performance.now()};
+  downPos={x:e.clientX,y:e.clientY,t:performance.now(),xf:S.xfade,mo:S.motion};
   dragActive=false; lpFired=false;
   lpTimer=setTimeout(()=>{
     lpFired=true;
@@ -1944,11 +1944,26 @@ function endPerform(e){
   clearTimeout(lpTimer);
   const wasDrag=dragActive, wasLp=lpFired;
   const dt=performance.now()-downPos.t;
-  const moved=Math.hypot(e.clientX-downPos.x,e.clientY-downPos.y);
+  const dx=e.clientX-downPos.x, dy=e.clientY-downPos.y;
+  const moved=Math.hypot(dx,dy);
   const cx=e.clientX, cy=e.clientY;
+  const snapXf=downPos.xf, snapMo=downPos.mo;
   downPos=null; dragActive=false; activePtr=null;
   hideModReadout();
-  if(wasDrag||wasLp)return;
+  if(wasDrag){
+    /* quick horizontal flick = flip Viz channel, blend/motion restored */
+    if(dt<300&&Math.abs(dx)>100&&Math.abs(dx)>2*Math.abs(dy)){
+      S.xfade=snapXf; S.motion=snapMo;
+      $("sXfade").value=S.xfade; updXfadeLabel();
+      $("sMotion").value=S.motion; $("vMotion").textContent=S.motion.toFixed(2);
+      const dir=dx>0?1:-1;
+      const i=(VIZ_MODES.indexOf(S.vizMode)+dir+VIZ_MODES.length)%VIZ_MODES.length;
+      setVizMode(VIZ_MODES[i]);
+      nudge("Viz: "+VIZ_NAMES[S.vizMode]);
+    }
+    return;
+  }
+  if(wasLp)return;
   if(moved>12||dt>400)return;
   const now=performance.now();
   if(now-lastTapT<350){lastTapT=now;autoXfade();return;}
