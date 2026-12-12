@@ -61,6 +61,15 @@
     padding:10px 20px; font-size:14px; opacity:.75; min-width:86px; }
   body.perform #recBtnPerform { display:block; }
   #recBtnPerform.on { background:rgba(140,12,12,.72); border-color:#f66; }
+  /* long-press hides every perform tool for a clean projection */
+  body.perform.toolsHidden #exitPerform,
+  body.perform.toolsHidden #mixesBtnPerform,
+  body.perform.toolsHidden #recBtnPerform { display:none !important; }
+  /* tiny live readout while dragging to modulate */
+  #modRead { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:55; display:none;
+    background:rgba(10,10,12,.55); color:#fff; border:1px solid #555; border-radius:16px;
+    padding:6px 14px; font-size:12px; pointer-events:none; }
+  #modRead.show { display:block; }
   #mixOverlay { position:fixed; left:0; right:0; bottom:0; z-index:70; display:none;
     background:rgba(8,8,12,.96); border-top:1px solid #444; border-radius:16px 16px 0 0;
     padding:14px 16px calc(18px + env(safe-area-inset-bottom)); max-height:62vh;
@@ -89,6 +98,7 @@
 <button id="exitPerform">Exit</button>
 <button id="mixesBtnPerform">Mixes</button>
 <button id="recBtnPerform">Record</button>
+<div id="modRead"></div>
 <div id="mixOverlay">
   <div class="mixhead"><span>Saved mixes</span><button id="mixClose">✕</button></div>
   <div class="mixsave"><input id="mixName" placeholder="Name this mix…" maxlength="40" autocomplete="off"><button id="doSaveMix">Save</button></div>
@@ -218,7 +228,7 @@
     <div id="diagBody" style="margin-top:4px;line-height:1.6">—</div>
   </details>
 
-  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade.</div>
+  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade. Drag to blend decks and motion live; long-press to hide the tools.</div>
 </div>
 
 <script>
@@ -1619,10 +1629,10 @@ $("performBtn").onclick=()=>{
   document.body.classList.add("perform");
   const el=document.documentElement;
   if(el.requestFullscreen)el.requestFullscreen().catch(()=>{});
-  nudge("Perform: tap right = new mix, left = back, double-tap = fade");
+  nudge("Perform: tap right = new, left = back, drag = blend + motion, long-press = hide tools");
 };
 $("exitPerform").onclick=()=>{
-  document.body.classList.remove("perform");
+  document.body.classList.remove("perform","toolsHidden");
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   buildSliders();
 };
@@ -1723,18 +1733,66 @@ $("doSaveMix").onclick=()=>{
   setMixes(mixes);renderMixList();
   nudge("Saved \u201c"+name+"\u201d");
 };
+/* perform gestures: tap = remix/back, double-tap = fade, drag = live blend+motion,
+   long-press (0.7s) = hide/show the tool buttons (clean wall for projection) */
+let downPos=null, dragActive=false, lpTimer=null, lpFired=false, activePtr=null;
+function showModReadout(){
+  const el=$("modRead");
+  el.textContent="Blend "+Math.round(S.xfade*100)+"% · Motion "+S.motion.toFixed(1)+"×";
+  el.classList.add("show");
+}
+function hideModReadout(){const el=$("modRead");if(el)el.classList.remove("show");}
 canvas.addEventListener("pointerdown",e=>{
   if(!inPerform()){
     if(reactorActive()){seedAtClient(e.clientX,e.clientY);nudge("Splat",900);}
     return;
   }
+  if(activePtr!==null)return;
+  activePtr=e.pointerId;
+  downPos={x:e.clientX,y:e.clientY,t:performance.now()};
+  dragActive=false; lpFired=false;
+  lpTimer=setTimeout(()=>{
+    lpFired=true;
+    const hidden=document.body.classList.toggle("toolsHidden");
+    if(!hidden)nudge("Tools back — long-press to hide again");
+    if(navigator.vibrate)navigator.vibrate(15);
+  },700);
+  try{canvas.setPointerCapture(e.pointerId);}catch(_){}
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!downPos||e.pointerId!==activePtr)return;
+  const dx=e.clientX-downPos.x, dy=e.clientY-downPos.y;
+  if(!dragActive&&Math.hypot(dx,dy)>12){dragActive=true;clearTimeout(lpTimer);}
+  if(!dragActive)return;
+  const r=canvas.getBoundingClientRect();
+  const nx=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+  const ny=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));
+  S.xfade=nx;
+  S.motion=(1-ny)*3;
+  $("sXfade").value=S.xfade; updXfadeLabel();
+  $("sMotion").value=S.motion; $("vMotion").textContent=S.motion.toFixed(2);
+  showModReadout();
+});
+function endPerform(e){
+  if(!downPos||e.pointerId!==activePtr)return;
+  clearTimeout(lpTimer);
+  const wasDrag=dragActive, wasLp=lpFired;
+  const dt=performance.now()-downPos.t;
+  const moved=Math.hypot(e.clientX-downPos.x,e.clientY-downPos.y);
+  const cx=e.clientX, cy=e.clientY;
+  downPos=null; dragActive=false; activePtr=null;
+  hideModReadout();
+  if(wasDrag||wasLp)return;
+  if(moved>12||dt>400)return;
   const now=performance.now();
   if(now-lastTapT<350){lastTapT=now;autoXfade();return;}
   lastTapT=now;
   const r=canvas.getBoundingClientRect();
-  tapCX=(e.clientX-r.left)/r.width; tapCY=1-(e.clientY-r.top)/r.height;
-  if(e.clientX-r.left<r.width*0.5)remixBack(); else remixNext();
-  if(reactorActive())seedAtClient(e.clientX,e.clientY);
-});
+  tapCX=(cx-r.left)/r.width; tapCY=1-(cy-r.top)/r.height;
+  if(cx-r.left<r.width*0.5)remixBack(); else remixNext();
+  if(reactorActive())seedAtClient(cx,cy);
+}
+canvas.addEventListener("pointerup",endPerform);
+canvas.addEventListener("pointercancel",()=>{clearTimeout(lpTimer);downPos=null;dragActive=false;activePtr=null;hideModReadout();});
 simInit();
 </script>
