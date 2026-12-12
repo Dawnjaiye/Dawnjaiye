@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
 <title>Prism Cam — Live Camera FX</title>
 <style>
   :root { color-scheme: dark; }
@@ -64,7 +68,17 @@
   /* long-press hides every perform tool for a clean projection */
   body.perform.toolsHidden #exitPerform,
   body.perform.toolsHidden #mixesBtnPerform,
-  body.perform.toolsHidden #recBtnPerform { display:none !important; }
+  body.perform.toolsHidden #recBtnPerform,
+  body.perform.toolsHidden #vizBtnPerform,
+  body.perform.toolsHidden #fsBtnPerform { display:none !important; }
+  #fsBtnPerform { position:fixed; top:14px; right:14px; z-index:60; display:none;
+    background:rgba(10,10,12,.55); color:#fff; border:1px solid #555; border-radius:20px;
+    padding:10px 20px; font-size:14px; opacity:.75; min-width:86px; }
+  body.perform #fsBtnPerform { display:block; }
+  #vizBtnPerform { position:fixed; right:14px; bottom:164px; z-index:60; display:none;
+    background:rgba(10,10,12,.55); color:#fff; border:1px solid #555; border-radius:20px;
+    padding:10px 20px; font-size:14px; opacity:.75; min-width:86px; }
+  body.perform #vizBtnPerform { display:block; }
   /* tiny live readout while dragging to modulate */
   #modRead { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:55; display:none;
     background:rgba(10,10,12,.55); color:#fff; border:1px solid #555; border-radius:16px;
@@ -98,6 +112,8 @@
 <button id="exitPerform">Exit</button>
 <button id="mixesBtnPerform">Mixes</button>
 <button id="recBtnPerform">Record</button>
+<button id="vizBtnPerform">Viz: Orbs</button>
+<button id="fsBtnPerform">Fullscreen</button>
 <div id="modRead"></div>
 <div id="mixOverlay">
   <div class="mixhead"><span>Saved mixes</span><button id="mixClose">✕</button></div>
@@ -141,6 +157,15 @@
       <button data-deck="B" data-src="visualizer" aria-pressed="true">Viz</button>
       <button data-deck="B" data-src="media" aria-pressed="false">Media</button>
       <button data-deck="B" data-src="reactor" aria-pressed="false">Reactor</button>
+    </div>
+  </div>
+  <div class="row">
+    <label>Viz</label>
+    <div class="fx">
+      <button data-viz="orbs" class="vizMode on" aria-pressed="true">Orbs</button>
+      <button data-viz="tubes" class="vizMode" aria-pressed="false">Tubes</button>
+      <button data-viz="plasma" class="vizMode" aria-pressed="false">Plasma</button>
+      <button data-viz="rings" class="vizMode" aria-pressed="false">Rings</button>
     </div>
   </div>
   <div class="row">
@@ -191,6 +216,7 @@
     <button id="snap">Snapshot</button>
     <button id="rec" class="rec">Record</button>
     <button id="performBtn">Perform</button>
+    <button id="fsBtn">Fullscreen</button>
     <button id="remixBtn">Remix</button>
     <button id="mixesBtnPanel">Mixes</button>
     <span id="recTime" class="val"></span>
@@ -228,7 +254,7 @@
     <div id="diagBody" style="margin-top:4px;line-height:1.6">—</div>
   </details>
 
-  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade. Drag to blend decks and motion live; long-press to hide the tools.</div>
+  <div id="hint">Deck A/B pick Cam, Viz, Media or Reactor — X-Fade blends them live. Viz switches between Orbs, Tubes (Gray-Scott), Plasma and Rings. Perform hides the UI: tap right for a new mix, left to go back, double-tap to auto-fade. Drag to blend decks and motion live; long-press to hide the tools.</div>
 </div>
 
 <script>
@@ -289,7 +315,7 @@ const FXDEF=[
  ["Look","leak","Light leak",false,["Leak",0,1.5,0.05,0.8,v=>v.toFixed(2)]],
 ];
 const S={fx:{},mirrorMode:1,facing:"environment",motion:1,quality:1080,bitrate:16000000,
-  reactor:false,rFeed:0.014,rKill:0.054,rSpeed:6,rCamFeed:true,recOrient:"landscape",recAudio:false};
+  reactor:false,rFeed:0.014,rKill:0.054,rSpeed:6,rCamFeed:true,recOrient:"landscape",recAudio:false,vizMode:"orbs"};
 FXDEF.forEach(d=>{S.fx[d[1]]={on:d[3],amt:d[4]?d[4][4]:0,def:d};});
 
 const nudgeEl=$("nudge");
@@ -799,7 +825,132 @@ let camGen=0, lastErr=null, stallCount=0;
 
 const pat=document.createElement("canvas"); pat.width=512; pat.height=288;
 const pctx=pat.getContext("2d");
+/* ---- Viz modes: Orbs / Tubes (Gray-Scott) / Plasma / Rings ---- */
+const VIZ_MODES=["orbs","tubes","plasma","rings"];
+const VIZ_NAMES={orbs:"Orbs",tubes:"Tubes",plasma:"Plasma",rings:"Rings"};
+function setVizMode(m){
+  S.vizMode=m;
+  document.querySelectorAll(".vizMode").forEach(b=>{
+    b.classList.toggle("on",b.dataset.viz===m);
+    b.setAttribute("aria-pressed",b.dataset.viz===m?"true":"false");
+  });
+  const vb=$("vizBtnPerform"); if(vb)vb.textContent="Viz: "+VIZ_NAMES[m];
+}
+document.querySelectorAll(".vizMode").forEach(b=>b.onclick=()=>{setVizMode(b.dataset.viz);nudge("Viz: "+VIZ_NAMES[S.vizMode]);});
+$("vizBtnPerform").onclick=()=>{
+  const i=(VIZ_MODES.indexOf(S.vizMode)+1)%VIZ_MODES.length;
+  setVizMode(VIZ_MODES[i]); nudge("Viz: "+VIZ_NAMES[S.vizMode]);
+};
+/* color ramp for Tubes: black ground, blue halo, white-hot core */
+const RD_LUT=[];
+for(let i=0;i<256;i++){
+  const v=i/255; let r,g,b;
+  if(v<0.35){const k=v/0.35; r=10*k; g=25*k; b=70*k;}
+  else if(v<0.7){const k=(v-0.35)/0.35; r=10+70*k; g=25+135*k; b=70+185*k;}
+  else{const k=(v-0.7)/0.3; r=80+175*k; g=160+95*k; b=255;}
+  RD_LUT.push([r|0,g|0,b|0]);
+}
+/* hue ramp for Plasma */
+const PL_LUT=[];
+for(let i=0;i<256;i++){
+  const h=i/255*360;
+  const c=0.85, x=c*(1-Math.abs(((h/60)%2)-1)), m=0.15;
+  let r=0,g=0,b=0;
+  if(h<60){r=c;g=x;}else if(h<120){r=x;g=c;}else if(h<180){g=c;b=x;}
+  else if(h<240){g=x;b=c;}else if(h<300){r=x;b=c;}else{r=c;b=x;}
+  PL_LUT.push([Math.round((r+m)*255),Math.round((g+m)*255),Math.round((b+m)*255)]);
+}
+/* Gray-Scott sim on a small grid, upscaled smooth */
+const RD_W=160, RD_H=90;
+let rdA=new Float32Array(RD_W*RD_H).fill(1), rdB=new Float32Array(RD_W*RD_H);
+let rdA2=new Float32Array(RD_W*RD_H), rdB2=new Float32Array(RD_W*RD_H);
+const rdCanvas=document.createElement("canvas"); rdCanvas.width=RD_W; rdCanvas.height=RD_H;
+const rdCtx=rdCanvas.getContext("2d");
+const rdImg=rdCtx.createImageData(RD_W,RD_H);
+function rdSplat(cx,cy,r){
+  for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){
+    if(x*x+y*y>r*r)continue;
+    const px=cx+x, py=cy+y;
+    if(px<0||py<0||px>=RD_W||py>=RD_H)continue;
+    const i=py*RD_W+px; rdB[i]=1; rdA[i]=0.5;
+  }
+}
+function rdSeed(){
+  rdA.fill(1); rdB.fill(0);
+  for(let i=0;i<14;i++)rdSplat((Math.random()*RD_W)|0,(Math.random()*RD_H)|0,3+((Math.random()*7)|0));
+}
+rdSeed();
+let rdFrame=0;
+function drawTubes(){
+  const F=0.055, K=0.062, Da=0.16, Db=0.08;
+  const iters=2+Math.floor(S.motion);
+  for(let it=0;it<iters;it++){
+    for(let y=0;y<RD_H;y++)for(let x=0;x<RD_W;x++){
+      const i=y*RD_W+x;
+      const xl=x>0?i-1:i+RD_W-1, xr=x<RD_W-1?i+1:i-RD_W+1;
+      const yu=y>0?i-RD_W:i+(RD_H-1)*RD_W, yd=y<RD_H-1?i+RD_W:i-(RD_H-1)*RD_W;
+      const a=rdA[i], b=rdB[i];
+      const lapA=rdA[xl]+rdA[xr]+rdA[yu]+rdA[yd]-4*a;
+      const lapB=rdB[xl]+rdB[xr]+rdB[yu]+rdB[yd]-4*b;
+      const ab=a*b*b;
+      rdA2[i]=a+(Da*lapA-ab+F*(1-a));
+      rdB2[i]=b+(Db*lapB+ab-(K+F)*b);
+    }
+    const tA=rdA; rdA=rdA2; rdA2=tA;
+    const tB=rdB; rdB=rdB2; rdB2=tB;
+  }
+  const d=rdImg.data; let maxB=0;
+  for(let i=0;i<RD_W*RD_H;i++){
+    const b=rdB[i]; if(b>maxB)maxB=b;
+    const c=RD_LUT[Math.min(255,Math.max(0,(b*2.2*255)|0))];
+    const o=i*4; d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
+  }
+  rdCtx.putImageData(rdImg,0,0);
+  pctx.imageSmoothingEnabled=true;
+  pctx.drawImage(rdCanvas,0,0,pat.width,pat.height);
+  if(maxB<0.12)rdSeed();
+  else if(++rdFrame%240===0)rdSplat((Math.random()*RD_W)|0,(Math.random()*RD_H)|0,4);
+}
+/* Plasma on a small grid, upscaled smooth */
+const PL_W=128, PL_H=72;
+const plCanvas=document.createElement("canvas"); plCanvas.width=PL_W; plCanvas.height=PL_H;
+const plCtx=plCanvas.getContext("2d");
+const plImg=plCtx.createImageData(PL_W,PL_H);
+function drawPlasma(t){
+  const tt=t*0.001, d=plImg.data;
+  for(let y=0;y<PL_H;y++)for(let x=0;x<PL_W;x++){
+    const dx=x-PL_W/2, dy=y-PL_H/2;
+    const v=Math.sin(x*0.09+tt)+Math.sin(y*0.11-tt*0.8)
+      +Math.sin((x+y)*0.06+tt*0.6)+Math.sin(Math.sqrt(dx*dx+dy*dy)*0.12-tt*1.2);
+    const c=PL_LUT[Math.min(255,Math.max(0,(((v+4)/8)*255)|0))];
+    const o=(y*PL_W+x)*4; d[o]=c[0]; d[o+1]=c[1]; d[o+2]=c[2]; d[o+3]=255;
+  }
+  plCtx.putImageData(plImg,0,0);
+  pctx.imageSmoothingEnabled=true;
+  pctx.drawImage(plCanvas,0,0,pat.width,pat.height);
+}
+/* Expanding rings tunnel */
+function drawRings(t){
+  const w=pat.width,h=pat.height,cx=w/2,cy=h/2,tt=t*0.001;
+  pctx.fillStyle="#000"; pctx.fillRect(0,0,w,h);
+  const speed=50*(0.5+S.motion*0.5);
+  for(let i=0;i<12;i++){
+    const r=((i*42+tt*speed)%500);
+    pctx.beginPath(); pctx.arc(cx,cy,r,0,7);
+    pctx.strokeStyle=`hsla(${(tt*36+i*28)%360},85%,60%,${Math.max(0,1-r/500)})`;
+    pctx.lineWidth=2+((r%42)/42)*4;
+    pctx.stroke();
+  }
+  pctx.save(); pctx.translate(cx,cy); pctx.rotate(tt*0.25);
+  pctx.strokeStyle="rgba(255,255,255,.35)"; pctx.lineWidth=1.5;
+  pctx.setLineDash([26,34]);
+  pctx.beginPath(); pctx.arc(0,0,86,0,7); pctx.stroke();
+  pctx.restore();
+}
 function drawPattern(t){
+  if(S.vizMode==="tubes")return drawTubes();
+  if(S.vizMode==="plasma")return drawPlasma(t);
+  if(S.vizMode==="rings")return drawRings(t);
   const w=pat.width,h=pat.height;
   const g=pctx.createLinearGradient(0,0,w,h);
   g.addColorStop(0,"#0b3b8f"); g.addColorStop(.5,"#7a1e5e"); g.addColorStop(1,"#0e7a5c");
@@ -1625,11 +1776,26 @@ $("medVid").addEventListener("change",e=>{
     setDeck("A","media"); nudge("Video loaded — on Deck A, looping");
   }).catch(()=>nudge("Couldn't play that video"));
 });
+/* fullscreen: the browser bar must go away for projection — if the request
+   fails (some in-app browsers refuse it) say so instead of failing silent */
+function toggleFullscreen(){
+  if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return;}
+  const el=document.documentElement;
+  if(el.requestFullscreen)el.requestFullscreen().catch(()=>nudge("Fullscreen blocked here — open this link in Chrome"));
+  else nudge("Fullscreen not supported here — open this link in Chrome");
+}
+$("fsBtn").onclick=toggleFullscreen;
+$("fsBtnPerform").onclick=toggleFullscreen;
+document.addEventListener("fullscreenchange",()=>{
+  const fs=!!document.fullscreenElement;
+  ["fsBtn","fsBtnPerform"].forEach(id=>{const b=$(id);if(b)b.textContent=fs?"Exit fullscreen":"Fullscreen";});
+});
 $("performBtn").onclick=()=>{
   document.body.classList.add("perform");
   const el=document.documentElement;
   if(el.requestFullscreen)el.requestFullscreen().catch(()=>{});
   nudge("Perform: tap right = new, left = back, drag = blend + motion, long-press = hide tools");
+  setTimeout(()=>{if(!document.fullscreenElement)nudge("Bar still showing? Tap Fullscreen (top right) — or open in Chrome");},800);
 };
 $("exitPerform").onclick=()=>{
   document.body.classList.remove("perform","toolsHidden");
